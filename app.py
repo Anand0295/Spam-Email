@@ -1,45 +1,50 @@
-"""Spam Email Classifier - Streamlit Application."""
+"""Spam Email Classifier - Trained on 5,574 Real Labeled Messages."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pandas as pd
 import streamlit as st
-from sklearn.feature_extraction.text import CountVectorizer
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics import accuracy_score, f1_score
+from sklearn.model_selection import train_test_split
 from sklearn.naive_bayes import MultinomialNB
 from sklearn.pipeline import Pipeline
 
 st.set_page_config(page_title="Spam Email Classifier", layout="wide")
 
+DATA_PATH = Path(__file__).resolve().parent / "data" / "spam.tsv"
+
 
 @st.cache_resource
-def train_spam_model() -> Pipeline:
-    samples = [
-        ("Congratulations! You won a free cash prize. Click here now to claim.", 1),
-        ("URGENT: Your bank account is suspended. Verify password immediately.", 1),
-        ("Limited time offer! Buy cheap meds online with 90% discount.", 1),
-        ("Win a brand new iPhone today, reply with your credit card details.", 1),
-        ("Exclusive deal just for you, claim your bonus gift card now.", 1),
-        ("Hi team, please find attached the Q3 project status report.", 0),
-        ("Can we reschedule tomorrow's standup meeting to 10:30 AM?", 0),
-        ("Your monthly cloud invoice is ready for review in the billing portal.", 0),
-        ("Thanks for sending the updated dataset. I will review it this afternoon.", 0),
-        ("Lunch at the cafeteria around 1 PM today?", 0),
-    ]
-    texts = [s[0] for s in samples]
-    labels = [s[1] for s in samples]
+def train_spam_model() -> tuple[Pipeline, dict]:
+    df = pd.read_csv(DATA_PATH, sep="\t", names=["label", "text"])
+    df["target"] = (df["label"] == "spam").astype(int)
+    X_train, X_test, y_train, y_test = train_test_split(
+        df["text"], df["target"], test_size=0.2, random_state=42, stratify=df["target"]
+    )
     pipe = Pipeline([
-        ("vec", CountVectorizer(stop_words="english")),
-        ("clf", MultinomialNB()),
+        ("vec", TfidfVectorizer(stop_words="english")),
+        ("clf", MultinomialNB(alpha=0.2)),
     ])
-    pipe.fit(texts, labels)
-    return pipe
+    pipe.fit(X_train, y_train)
+    preds = pipe.predict(X_test)
+    metrics = {
+        "rows": len(df),
+        "accuracy": round(float(accuracy_score(y_test, preds)) * 100.0, 2),
+        "f1": round(float(f1_score(y_test, preds)) * 100.0, 2),
+    }
+    return pipe, metrics
 
 
-model = train_spam_model()
+model, stats = train_spam_model()
 
 with st.sidebar:
     st.header("Spam Email Classifier")
-    st.write("Multinomial Naive Bayes text classifier trained on spam and ham email patterns.")
+    st.metric("Training Corpus", f"{stats['rows']:,} messages")
+    st.metric("Test Accuracy", f"{stats['accuracy']}%")
+    st.metric("Test F1 Score", f"{stats['f1']}%")
 
 st.title("Spam Email Classifier")
 
